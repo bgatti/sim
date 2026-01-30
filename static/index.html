@@ -1,0 +1,971 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>C-UAS Battleship Defense Simulation</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.5.4/socket.io.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #0a0a1a;
+            color: #00ff88;
+            overflow: hidden;
+        }
+        
+        #container {
+            display: flex;
+            height: 100vh;
+        }
+        
+        #canvas-container {
+            flex: 1;
+            position: relative;
+        }
+        
+        #canvas2d, #canvas3d {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+        
+        #canvas3d {
+            display: none;
+        }
+        
+        #sidebar {
+            width: 320px;
+            background: rgba(10, 20, 40, 0.95);
+            padding: 15px;
+            overflow-y: auto;
+            border-left: 1px solid #00ff8844;
+        }
+        
+        h1 {
+            font-size: 1.2em;
+            color: #00ff88;
+            margin-bottom: 15px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+        
+        h2 {
+            font-size: 0.9em;
+            color: #88ffcc;
+            margin: 15px 0 10px 0;
+            border-bottom: 1px solid #00ff8844;
+            padding-bottom: 5px;
+        }
+        
+        .controls {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin-bottom: 15px;
+        }
+        
+        button {
+            background: #00ff8822;
+            border: 1px solid #00ff88;
+            color: #00ff88;
+            padding: 8px 15px;
+            cursor: pointer;
+            font-size: 0.85em;
+            transition: all 0.3s;
+        }
+        
+        button:hover {
+            background: #00ff8844;
+        }
+        
+        button.active {
+            background: #00ff88;
+            color: #0a0a1a;
+        }
+        
+        button.running {
+            background: #00cc66;
+            color: #0a0a1a;
+            animation: pulse 1s infinite;
+        }
+        
+        button.paused {
+            background: #ffaa00;
+            color: #0a0a1a;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.7; }
+        }
+        
+        #connection-status {
+            font-size: 0.75em;
+            padding: 4px 8px;
+            border-radius: 4px;
+            margin-bottom: 10px;
+        }
+        
+        #connection-status.connected {
+            background: rgba(0, 255, 136, 0.2);
+            color: #00ff88;
+        }
+        
+        #connection-status.disconnected {
+            background: rgba(255, 68, 68, 0.2);
+            color: #ff4444;
+        }
+        
+        .stat-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 5px 0;
+            border-bottom: 1px solid #00ff8822;
+            font-size: 0.85em;
+        }
+        
+        .stat-label {
+            color: #88aacc;
+        }
+        
+        .stat-value {
+            color: #00ff88;
+            font-weight: bold;
+        }
+        
+        .legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin: 10px 0;
+        }
+        
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 0.8em;
+        }
+        
+        .legend-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+        }
+        
+        .ambiguity-info {
+            background: rgba(255, 100, 0, 0.1);
+            border: 1px solid #ff6600;
+            padding: 10px;
+            margin: 10px 0;
+            font-size: 0.8em;
+        }
+        
+        .ambiguity-source {
+            padding: 3px 0;
+            color: #ffaa66;
+        }
+        
+        .slider-container {
+            margin: 10px 0;
+        }
+        
+        .slider-container label {
+            display: block;
+            font-size: 0.8em;
+            margin-bottom: 5px;
+        }
+        
+        input[type="range"] {
+            width: 100%;
+            accent-color: #00ff88;
+        }
+        
+        #time-display {
+            font-size: 1.5em;
+            color: #00ffff;
+            text-align: center;
+            padding: 10px;
+            background: rgba(0, 255, 255, 0.1);
+            margin-bottom: 10px;
+        }
+        
+        .view-toggle {
+            display: flex;
+            margin-bottom: 10px;
+        }
+        
+        .view-toggle button {
+            flex: 1;
+        }
+        
+        #tooltip {
+            position: absolute;
+            background: rgba(0, 20, 40, 0.95);
+            border: 1px solid #00ff88;
+            padding: 10px;
+            font-size: 0.8em;
+            pointer-events: none;
+            display: none;
+            max-width: 250px;
+            z-index: 1000;
+        }
+        
+        .status-active { color: #00ff88; }
+        .status-intercepted { color: #ffff00; }
+        .status-destroyed { color: #ff4444; }
+        
+        .entity-hostile { color: #ff4444; }
+        .entity-cuas { color: #4488ff; }
+        .entity-ship { color: #00ff88; }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="canvas-container">
+            <canvas id="canvas2d"></canvas>
+            <div id="canvas3d"></div>
+            <div id="tooltip"></div>
+        </div>
+        
+        <div id="sidebar">
+            <h1>🛡️ C-UAS Defense Sim</h1>
+            
+            <div id="connection-status" class="disconnected">⚫ Connecting...</div>
+            
+            <div id="time-display">T+ 0.00s</div>
+            
+            <div class="view-toggle">
+                <button id="btn-2d" class="active">2D View</button>
+                <button id="btn-3d">3D View</button>
+            </div>
+            
+            <div class="controls">
+                <button id="btn-start">▶ Start</button>
+                <button id="btn-pause">⏸ Pause</button>
+                <button id="btn-reset">⟲ Reset</button>
+            </div>
+            
+            <div class="slider-container">
+                <label>Time Scale: <span id="time-scale-value">1x</span></label>
+                <input type="range" id="time-scale" min="0.1" max="10" step="0.1" value="1">
+            </div>
+            
+            <h2>📊 Statistics</h2>
+            <div id="stats">
+                <div class="stat-row">
+                    <span class="stat-label">Simulation Time</span>
+                    <span class="stat-value" id="stat-time">0.00s</span>
+                </div>
+                <div class="stat-row">
+                    <span class="stat-label">Active Threats</span>
+                    <span class="stat-value" id="stat-threats">0</span>
+                </div>
+                <div class="stat-row">
+                    <span class="stat-label">C-UAS Launched</span>
+                    <span class="stat-value" id="stat-launched">0</span>
+                </div>
+                <div class="stat-row">
+                    <span class="stat-label">Intercepts</span>
+                    <span class="stat-value" id="stat-intercepts">0</span>
+                </div>
+            </div>
+            
+            <h2>🎯 Legend</h2>
+            <div class="legend">
+                <div class="legend-item">
+                    <div class="legend-dot" style="background: #00ff88;"></div>
+                    <span>Battleship</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-dot" style="background: #ff4444;"></div>
+                    <span>Hostile Drone</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-dot" style="background: #4488ff;"></div>
+                    <span>C-UAS Drone</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-dot" style="background: rgba(255,68,68,0.3); border: 2px dashed #ff4444;"></div>
+                    <span>Perceived (Ambiguity)</span>
+                </div>
+            </div>
+            
+            <h2>⚠️ Radar Ambiguities</h2>
+            <div class="ambiguity-info" id="ambiguity-info">
+                <div class="ambiguity-source">Loading...</div>
+            </div>
+            
+            <h2>📝 Compounding Errors</h2>
+            <div id="error-info" style="font-size: 0.75em; color: #ffaa66;">
+                <ul style="padding-left: 15px; line-height: 1.5;">
+                    <li>Ship radar has range & azimuth error</li>
+                    <li>Altitude estimation is worst</li>
+                    <li>C-UAS gets position via relay (adds error)</li>
+                    <li>C-UAS navigates to perceived target</li>
+                    <li>C-UAS thinks it's at relayed position</li>
+                    <li>Own radar only works at 350m</li>
+                </ul>
+            </div>
+            
+            <h2>🎚️ Display Options</h2>
+            <div style="font-size: 0.85em;">
+                <label>
+                    <input type="checkbox" id="show-ambiguity" checked> Show Ambiguity Clouds
+                </label><br>
+                <label>
+                    <input type="checkbox" id="show-trails" checked> Show Trails
+                </label><br>
+                <label>
+                    <input type="checkbox" id="show-radar-range" checked> Show Radar Range
+                </label><br>
+                <label>
+                    <input type="checkbox" id="show-believed-pos"> Show C-UAS Believed Position
+                </label>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==================== CONFIGURATION ====================
+        const CONFIG = {
+            SCALE: 0.03,  // Pixels per meter (adjustable with zoom)
+            TRAIL_LENGTH: 50,
+            AMBIGUITY_OPACITY: 0.3
+        };
+        
+        // ==================== STATE ====================
+        let state = null;
+        let ambiguityInfo = null;
+        let trails = {};  // Entity trails for visualization
+        let viewMode = '2d';
+        let scale = CONFIG.SCALE;
+        let panOffset = { x: 0, y: 0 };
+        let isDragging = false;
+        let lastMouse = { x: 0, y: 0 };
+        let isSimRunning = false;
+        let lastUpdateTime = 0;
+        let updateCount = 0;
+        let fps = 0;
+        
+        // Three.js objects for 3D view
+        let scene, camera, renderer, controls;
+        let entityMeshes = {};
+        
+        // ==================== SOCKET CONNECTION ====================
+        const socket = io({
+            transports: ['websocket'],  // Force WebSocket for lower latency
+            reconnection: true,
+            reconnectionDelay: 500
+        });
+        
+        socket.on('connect', () => {
+            console.log('Connected to server');
+            document.getElementById('connection-status').className = 'connected';
+            document.getElementById('connection-status').textContent = '🟢 Connected';
+        });
+        
+        socket.on('disconnect', () => {
+            console.log('Disconnected from server');
+            document.getElementById('connection-status').className = 'disconnected';
+            document.getElementById('connection-status').textContent = '🔴 Disconnected';
+        });
+        
+        socket.on('simulation_status', (data) => {
+            isSimRunning = data.running;
+            updateButtonStates();
+        });
+        
+        socket.on('state_update', (data) => {
+            state = data;
+            updateTrails(data);
+            updateStats(data);
+            
+            // Track FPS
+            updateCount++;
+            const now = performance.now();
+            if (now - lastUpdateTime >= 1000) {
+                fps = updateCount;
+                updateCount = 0;
+                lastUpdateTime = now;
+            }
+        });
+        
+        socket.on('ambiguity_info', (data) => {
+            ambiguityInfo = data;
+            updateAmbiguityDisplay(data);
+        });
+        
+        // Use requestAnimationFrame for smooth rendering
+        function renderLoop() {
+            render();
+            requestAnimationFrame(renderLoop);
+        }
+        requestAnimationFrame(renderLoop);
+        
+        // ==================== 2D CANVAS SETUP ====================
+        const canvas2d = document.getElementById('canvas2d');
+        const ctx = canvas2d.getContext('2d');
+        
+        function resizeCanvas() {
+            const container = document.getElementById('canvas-container');
+            canvas2d.width = container.clientWidth;
+            canvas2d.height = container.clientHeight;
+            
+            if (renderer) {
+                renderer.setSize(container.clientWidth, container.clientHeight);
+                camera.aspect = container.clientWidth / container.clientHeight;
+                camera.updateProjectionMatrix();
+            }
+        }
+        
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+        
+        // ==================== 3D SETUP ====================
+        function init3D() {
+            const container = document.getElementById('canvas3d');
+            
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0a0a1a);
+            
+            camera = new THREE.PerspectiveCamera(60, container.clientWidth / container.clientHeight, 100, 50000);
+            camera.position.set(0, -15000, 10000);
+            camera.lookAt(0, 0, 0);
+            
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(container.clientWidth, container.clientHeight);
+            container.appendChild(renderer.domElement);
+            
+            // Add grid
+            const gridHelper = new THREE.GridHelper(40000, 40, 0x00ff88, 0x003311);
+            gridHelper.rotation.x = Math.PI / 2;
+            scene.add(gridHelper);
+            
+            // Add lights
+            const ambientLight = new THREE.AmbientLight(0x404040);
+            scene.add(ambientLight);
+            
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.5);
+            directionalLight.position.set(1, 1, 1);
+            scene.add(directionalLight);
+            
+            // Radar range ring
+            const radarGeometry = new THREE.RingGeometry(19900, 20000, 64);
+            const radarMaterial = new THREE.MeshBasicMaterial({ 
+                color: 0x00ff88, 
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: 0.3
+            });
+            const radarRing = new THREE.Mesh(radarGeometry, radarMaterial);
+            scene.add(radarRing);
+            
+            // Simple orbit controls
+            let isRotating = false;
+            let rotateStart = { x: 0, y: 0 };
+            
+            renderer.domElement.addEventListener('mousedown', (e) => {
+                isRotating = true;
+                rotateStart = { x: e.clientX, y: e.clientY };
+            });
+            
+            renderer.domElement.addEventListener('mousemove', (e) => {
+                if (!isRotating) return;
+                
+                const deltaX = e.clientX - rotateStart.x;
+                const deltaY = e.clientY - rotateStart.y;
+                
+                const spherical = new THREE.Spherical();
+                spherical.setFromVector3(camera.position);
+                spherical.theta -= deltaX * 0.005;
+                spherical.phi -= deltaY * 0.005;
+                spherical.phi = Math.max(0.1, Math.min(Math.PI - 0.1, spherical.phi));
+                
+                camera.position.setFromSpherical(spherical);
+                camera.lookAt(0, 0, 0);
+                
+                rotateStart = { x: e.clientX, y: e.clientY };
+            });
+            
+            renderer.domElement.addEventListener('mouseup', () => {
+                isRotating = false;
+            });
+            
+            renderer.domElement.addEventListener('wheel', (e) => {
+                const factor = e.deltaY > 0 ? 1.1 : 0.9;
+                camera.position.multiplyScalar(factor);
+            });
+        }
+        
+        // ==================== RENDERING ====================
+        function worldToScreen(x, y) {
+            return {
+                x: canvas2d.width / 2 + x * scale + panOffset.x,
+                y: canvas2d.height / 2 - y * scale + panOffset.y
+            };
+        }
+        
+        function render() {
+            if (viewMode === '2d') {
+                render2D();
+            } else {
+                render3D();
+            }
+        }
+        
+        function render2D() {
+            if (!state) return;
+            
+            ctx.fillStyle = '#0a0a1a';
+            ctx.fillRect(0, 0, canvas2d.width, canvas2d.height);
+            
+            const showAmbiguity = document.getElementById('show-ambiguity').checked;
+            const showTrails = document.getElementById('show-trails').checked;
+            const showRadar = document.getElementById('show-radar-range').checked;
+            const showBelieved = document.getElementById('show-believed-pos').checked;
+            
+            // Draw radar range ring
+            if (showRadar) {
+                const center = worldToScreen(0, 0);
+                const radarRadius = state.constants.ship_radar_range * scale;
+                
+                ctx.strokeStyle = '#00ff8844';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(center.x, center.y, radarRadius, 0, Math.PI * 2);
+                ctx.stroke();
+                
+                // Range markers
+                for (let r = 5000; r <= 20000; r += 5000) {
+                    ctx.strokeStyle = '#00ff8822';
+                    ctx.beginPath();
+                    ctx.arc(center.x, center.y, r * scale, 0, Math.PI * 2);
+                    ctx.stroke();
+                    
+                    ctx.fillStyle = '#00ff8866';
+                    ctx.font = '10px monospace';
+                    ctx.fillText(`${r/1000}km`, center.x + r * scale + 5, center.y);
+                }
+            }
+            
+            // Draw trails
+            if (showTrails) {
+                for (const [id, trail] of Object.entries(trails)) {
+                    if (trail.length < 2) continue;
+                    
+                    ctx.strokeStyle = trail.color + '44';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    
+                    for (let i = 0; i < trail.length; i++) {
+                        const pos = worldToScreen(trail[i].x, trail[i].y);
+                        if (i === 0) ctx.moveTo(pos.x, pos.y);
+                        else ctx.lineTo(pos.x, pos.y);
+                    }
+                    ctx.stroke();
+                }
+            }
+            
+            // Draw ambiguity clouds for radar contacts
+            if (showAmbiguity) {
+                for (const contact of state.radar_contacts) {
+                    const perceived = worldToScreen(
+                        contact.perceived_position.x,
+                        contact.perceived_position.y
+                    );
+                    
+                    // Draw fuzzy cloud
+                    const ambX = contact.ambiguity.x * scale * 2;
+                    const ambY = contact.ambiguity.y * scale * 2;
+                    
+                    ctx.fillStyle = 'rgba(255, 100, 0, 0.15)';
+                    ctx.strokeStyle = 'rgba(255, 100, 0, 0.5)';
+                    ctx.setLineDash([3, 3]);
+                    ctx.lineWidth = 1;
+                    
+                    ctx.beginPath();
+                    ctx.ellipse(perceived.x, perceived.y, ambX, ambY, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+                    
+                    // Draw perceived position marker
+                    ctx.fillStyle = 'rgba(255, 100, 0, 0.7)';
+                    ctx.beginPath();
+                    ctx.arc(perceived.x, perceived.y, 4, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+            
+            // Draw battleship
+            const shipPos = worldToScreen(
+                state.battleship.position.x,
+                state.battleship.position.y
+            );
+            
+            ctx.fillStyle = '#00ff88';
+            ctx.beginPath();
+            ctx.moveTo(shipPos.x, shipPos.y - 15);
+            ctx.lineTo(shipPos.x - 10, shipPos.y + 10);
+            ctx.lineTo(shipPos.x + 10, shipPos.y + 10);
+            ctx.closePath();
+            ctx.fill();
+            
+            ctx.fillStyle = '#00ff88';
+            ctx.font = 'bold 10px monospace';
+            ctx.fillText('BATTLESHIP', shipPos.x - 35, shipPos.y + 25);
+            
+            // Draw incoming drones
+            for (const drone of state.incoming_drones) {
+                if (drone.state === 'active') {
+                    const pos = worldToScreen(drone.position.x, drone.position.y);
+                    
+                    // Actual position
+                    ctx.fillStyle = '#ff4444';
+                    ctx.beginPath();
+                    ctx.arc(pos.x, pos.y, 6, 0, Math.PI * 2);
+                    ctx.fill();
+                    
+                    // Direction indicator
+                    const heading = Math.atan2(drone.velocity.y, drone.velocity.x);
+                    ctx.strokeStyle = '#ff4444';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(pos.x, pos.y);
+                    ctx.lineTo(
+                        pos.x + Math.cos(heading) * 15,
+                        pos.y - Math.sin(heading) * 15
+                    );
+                    ctx.stroke();
+                    
+                    // Label
+                    ctx.fillStyle = '#ff666688';
+                    ctx.font = '9px monospace';
+                    ctx.fillText(drone.id, pos.x + 10, pos.y - 5);
+                }
+            }
+            
+            // Draw C-UAS drones
+            for (const cuas of state.cuas_drones) {
+                if (cuas.state !== 'active') continue;
+                
+                const pos = worldToScreen(cuas.position.x, cuas.position.y);
+                
+                // Actual position
+                let color = '#4488ff';
+                if (cuas.cuas_state === 'launching') color = '#ff8800';
+                else if (cuas.cuas_state === 'intercepting') color = '#ffff00';
+                
+                ctx.fillStyle = color;
+                ctx.beginPath();
+                ctx.arc(pos.x, pos.y, 5, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Believed position (if enabled)
+                if (showBelieved && cuas.believed_position) {
+                    const believedPos = worldToScreen(
+                        cuas.believed_position.x,
+                        cuas.believed_position.y
+                    );
+                    
+                    ctx.strokeStyle = color + '66';
+                    ctx.lineWidth = 1;
+                    ctx.setLineDash([2, 2]);
+                    ctx.beginPath();
+                    ctx.moveTo(pos.x, pos.y);
+                    ctx.lineTo(believedPos.x, believedPos.y);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+                    
+                    ctx.strokeStyle = color;
+                    ctx.beginPath();
+                    ctx.arc(believedPos.x, believedPos.y, 3, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+                
+                // Target line
+                if (cuas.target_position) {
+                    const targetPos = worldToScreen(
+                        cuas.target_position.x,
+                        cuas.target_position.y
+                    );
+                    
+                    ctx.strokeStyle = '#4488ff44';
+                    ctx.lineWidth = 1;
+                    ctx.setLineDash([5, 5]);
+                    ctx.beginPath();
+                    ctx.moveTo(pos.x, pos.y);
+                    ctx.lineTo(targetPos.x, targetPos.y);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+                }
+                
+                // C-UAS radar range (when close)
+                if (cuas.cuas_state === 'intercepting') {
+                    ctx.strokeStyle = '#4488ff44';
+                    ctx.beginPath();
+                    ctx.arc(pos.x, pos.y, cuas.radar_range * scale, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+            }
+            
+            // Draw scale indicator
+            ctx.fillStyle = '#00ff8888';
+            ctx.font = '10px monospace';
+            const scaleBarLength = 1000 * scale;
+            ctx.fillRect(20, canvas2d.height - 30, scaleBarLength, 3);
+            ctx.fillText('1 km', 20, canvas2d.height - 35);
+            
+            // Draw altitude indicator for selected entities
+            ctx.fillStyle = '#00ff8866';
+            ctx.font = '10px monospace';
+            ctx.fillText('Altitudes shown in 3D view', 20, 20);
+            
+            // FPS counter
+            ctx.fillStyle = '#00ff8866';
+            ctx.fillText(`${fps} updates/sec`, canvas2d.width - 100, 20);
+        }
+        
+        function render3D() {
+            if (!state || !scene) return;
+            
+            // Clear old meshes
+            for (const mesh of Object.values(entityMeshes)) {
+                scene.remove(mesh);
+            }
+            entityMeshes = {};
+            
+            // Add battleship
+            const shipGeom = new THREE.ConeGeometry(200, 500, 8);
+            const shipMat = new THREE.MeshPhongMaterial({ color: 0x00ff88 });
+            const shipMesh = new THREE.Mesh(shipGeom, shipMat);
+            shipMesh.rotation.x = Math.PI / 2;
+            scene.add(shipMesh);
+            
+            // Add incoming drones
+            for (const drone of state.incoming_drones) {
+                if (drone.state !== 'active') continue;
+                
+                const geom = new THREE.SphereGeometry(100, 16, 16);
+                const mat = new THREE.MeshPhongMaterial({ color: 0xff4444 });
+                const mesh = new THREE.Mesh(geom, mat);
+                mesh.position.set(drone.position.x, drone.position.y, drone.position.z);
+                scene.add(mesh);
+                entityMeshes[drone.id] = mesh;
+                
+                // Ambiguity cloud
+                if (document.getElementById('show-ambiguity').checked) {
+                    const contact = state.radar_contacts.find(c => c.entity_id === drone.id);
+                    if (contact) {
+                        const cloudGeom = new THREE.SphereGeometry(1, 16, 16);
+                        cloudGeom.scale(
+                            contact.ambiguity.x,
+                            contact.ambiguity.y,
+                            contact.ambiguity.z
+                        );
+                        const cloudMat = new THREE.MeshBasicMaterial({ 
+                            color: 0xff6600, 
+                            transparent: true, 
+                            opacity: 0.2,
+                            wireframe: true
+                        });
+                        const cloudMesh = new THREE.Mesh(cloudGeom, cloudMat);
+                        cloudMesh.position.set(
+                            contact.perceived_position.x,
+                            contact.perceived_position.y,
+                            contact.perceived_position.z
+                        );
+                        scene.add(cloudMesh);
+                    }
+                }
+            }
+            
+            // Add C-UAS drones
+            for (const cuas of state.cuas_drones) {
+                if (cuas.state !== 'active' || cuas.cuas_state === 'ready') continue;
+                
+                const geom = new THREE.SphereGeometry(50, 16, 16);
+                let color = 0x4488ff;
+                if (cuas.cuas_state === 'launching') color = 0xff8800;
+                else if (cuas.cuas_state === 'intercepting') color = 0xffff00;
+                
+                const mat = new THREE.MeshPhongMaterial({ color });
+                const mesh = new THREE.Mesh(geom, mat);
+                mesh.position.set(cuas.position.x, cuas.position.y, cuas.position.z);
+                scene.add(mesh);
+                entityMeshes[cuas.id] = mesh;
+            }
+            
+            renderer.render(scene, camera);
+        }
+        
+        // ==================== TRAIL MANAGEMENT ====================
+        function updateTrails(state) {
+            // Update incoming drone trails
+            for (const drone of state.incoming_drones) {
+                if (drone.state === 'active') {
+                    if (!trails[drone.id]) {
+                        trails[drone.id] = [];
+                        trails[drone.id].color = '#ff4444';
+                    }
+                    trails[drone.id].push({ x: drone.position.x, y: drone.position.y });
+                    if (trails[drone.id].length > CONFIG.TRAIL_LENGTH) {
+                        trails[drone.id].shift();
+                    }
+                }
+            }
+            
+            // Update C-UAS trails
+            for (const cuas of state.cuas_drones) {
+                if (cuas.state === 'active' && cuas.cuas_state !== 'ready') {
+                    if (!trails[cuas.id]) {
+                        trails[cuas.id] = [];
+                        trails[cuas.id].color = '#4488ff';
+                    }
+                    trails[cuas.id].push({ x: cuas.position.x, y: cuas.position.y });
+                    if (trails[cuas.id].length > CONFIG.TRAIL_LENGTH) {
+                        trails[cuas.id].shift();
+                    }
+                }
+            }
+        }
+        
+        // ==================== UI UPDATES ====================
+        function updateStats(state) {
+            document.getElementById('time-display').textContent = `T+ ${state.time.toFixed(2)}s`;
+            document.getElementById('stat-time').textContent = `${state.time.toFixed(2)}s`;
+            
+            const activeThreats = state.incoming_drones.filter(d => d.state === 'active').length;
+            document.getElementById('stat-threats').textContent = activeThreats;
+            document.getElementById('stat-launched').textContent = state.stats.cuas_launched;
+            document.getElementById('stat-intercepts').textContent = state.stats.intercepts;
+        }
+        
+        function updateAmbiguityDisplay(info) {
+            const container = document.getElementById('ambiguity-info');
+            let html = '';
+            
+            for (const source of info.sources) {
+                const value = source.value_m !== undefined ? `${source.value_m}m` : `${source.value_deg}°`;
+                html += `<div class="ambiguity-source"><strong>${source.name}:</strong> ${value}<br><small>${source.description}</small></div>`;
+            }
+            
+            container.innerHTML = html;
+        }
+        
+        // ==================== BUTTON STATE MANAGEMENT ====================
+        function updateButtonStates() {
+            const startBtn = document.getElementById('btn-start');
+            const pauseBtn = document.getElementById('btn-pause');
+            
+            if (isSimRunning) {
+                startBtn.textContent = '▶ Running';
+                startBtn.classList.add('running');
+                startBtn.classList.remove('paused');
+                pauseBtn.textContent = '⏸ Pause';
+                pauseBtn.classList.remove('paused');
+            } else {
+                startBtn.textContent = '▶ Start';
+                startBtn.classList.remove('running');
+                pauseBtn.textContent = '⏸ Paused';
+                pauseBtn.classList.add('paused');
+            }
+        }
+        
+        // ==================== EVENT HANDLERS ====================
+        document.getElementById('btn-start').addEventListener('click', () => {
+            socket.emit('start_simulation');
+            trails = {};
+            isSimRunning = true;
+            updateButtonStates();
+        });
+        
+        document.getElementById('btn-pause').addEventListener('click', () => {
+            socket.emit('pause_simulation');
+            isSimRunning = false;
+            updateButtonStates();
+        });
+        
+        document.getElementById('btn-reset').addEventListener('click', () => {
+            socket.emit('reset_simulation');
+            trails = {};
+            isSimRunning = false;
+            updateButtonStates();
+        });
+        
+        document.getElementById('btn-2d').addEventListener('click', () => {
+            viewMode = '2d';
+            document.getElementById('btn-2d').classList.add('active');
+            document.getElementById('btn-3d').classList.remove('active');
+            document.getElementById('canvas2d').style.display = 'block';
+            document.getElementById('canvas3d').style.display = 'none';
+        });
+        
+        document.getElementById('btn-3d').addEventListener('click', () => {
+            viewMode = '3d';
+            document.getElementById('btn-3d').classList.add('active');
+            document.getElementById('btn-2d').classList.remove('active');
+            document.getElementById('canvas2d').style.display = 'none';
+            document.getElementById('canvas3d').style.display = 'block';
+            
+            if (!scene) init3D();
+        });
+        
+        document.getElementById('time-scale').addEventListener('input', (e) => {
+            const scale = parseFloat(e.target.value);
+            document.getElementById('time-scale-value').textContent = `${scale.toFixed(1)}x`;
+            socket.emit('set_time_scale', { scale });
+        });
+        
+        // Pan and zoom
+        canvas2d.addEventListener('mousedown', (e) => {
+            isDragging = true;
+            lastMouse = { x: e.clientX, y: e.clientY };
+        });
+        
+        canvas2d.addEventListener('mousemove', (e) => {
+            if (isDragging) {
+                panOffset.x += e.clientX - lastMouse.x;
+                panOffset.y += e.clientY - lastMouse.y;
+                lastMouse = { x: e.clientX, y: e.clientY };
+                render();
+            }
+        });
+        
+        canvas2d.addEventListener('mouseup', () => {
+            isDragging = false;
+        });
+        
+        canvas2d.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const zoomFactor = e.deltaY > 0 ? 0.9 : 1.1;
+            scale *= zoomFactor;
+            scale = Math.max(0.001, Math.min(0.1, scale));
+            render();
+        });
+        
+        // Display options checkboxes
+        document.querySelectorAll('#sidebar input[type="checkbox"]').forEach(cb => {
+            cb.addEventListener('change', render);
+        });
+        
+        // ==================== INITIALIZATION ====================
+        init3D();
+        
+        // Start simulation on load
+        setTimeout(() => {
+            socket.emit('start_simulation');
+        }, 500);
+    </script>
+</body>
+</html>
